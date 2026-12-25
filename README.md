@@ -17,8 +17,6 @@ This repository contains the official PyTorch code for Section 6 and Appendix E 
 
 ## 1. Environment Setup
 
-We ran the training experiments on a single 96 GB GPU with PyTorch 2.11 and CUDA 13.0. Run the following commands from the repository root:
-
 ```bash
 conda create -n signsgd python=3.10 -y
 conda activate signsgd
