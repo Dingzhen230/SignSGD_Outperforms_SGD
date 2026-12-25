@@ -1,145 +1,114 @@
-# Code for "When and Why SignSGD Outperforms SGD: A Theoretical Study Based on $\ell_1$-norm Lower Bounds"
+# When and Why SignSGD Outperforms SGD: A Theoretical Study Based on $\ell_1$-norm Lower Bounds
 
-This repository contains the official implementation for the paper *"When and Why SignSGD Outperforms SGD: A Theoretical Study Based on $\ell_1$-norm Lower Bounds"*.
+**Hongyi Tao, Dingzhi Yu, and Lijun Zhang** · NeurIPS 2026 · [Paper](https://openreview.net/pdf?id=Up1I1hhYE6)
 
-The primary objective of this repository is to facilitate the exact reproduction of the experimental results presented in the paper. It is highly optimized for reproducibility rather than active development.
+This repository contains the official PyTorch code for Section 6 and Appendix E of our paper. We study how curvature and coordinate-wise gradient noise affect the relative performance of SignSGD and SGD. We compare both methods with Muon on image classification and language model pretraining.
 
 ## Repository Structure
 
-The repository is organized into three main directories:
-
-1. `resnet_expt/`: Contains the implementation for training ResNet-20 on the CIFAR-10 dataset.
-2. `nanoGPT_expts/`: Contains the scripts for training nanoGPT on the C4 dataset and estimating noise density ($\phi$).
-3. `toy_problem/`: Contains the simplified constructed examples demonstrating the robustness of SignSGD over standard SGD, used to generate Figure X [Please replace X with actual figure number].
-
-------
+| File | Purpose |
+| --- | --- |
+| [`toy.py`](toy.py) | Run the deterministic and stochastic quadratic examples. |
+| [`cifar.py`](cifar.py) | Define ResNet-20 and load CIFAR-10. |
+| [`c4.py`](c4.py), [`language.py`](language.py) | Prepare C4 and define nanoGPT and LLaMA. |
+| [`train.py`](train.py), [`optimizers.py`](optimizers.py) | Train and evaluate each model with SGD, SignSGD, or Muon. |
+| [`noise.py`](noise.py) | Estimate coordinate-wise gradient noise at frozen checkpoints. |
+| [`plot.py`](plot.py) | Generate Figures 2–6 and Table 1 from the results in `runs/`. |
 
 ## 1. Environment Setup
 
-To begin reproducing our results, please follow these steps to set up the environment:
+We ran the training experiments on a single 96 GB GPU with PyTorch 2.11 and CUDA 13.0. Run the following commands from the repository root:
 
-**Step 1:** Clone the repository and navigate to the root directory.
-
-**Step 2:** Create a clean Conda environment and install the required dependencies:
-
-Bash
-
-```
-conda create -n signsgd_env python=3.10 -y
-conda activate signsgd_env
-pip install -r requirements.txt
+```bash
+conda create -n signsgd python=3.10 -y
+conda activate signsgd
+python -m pip install -r requirements.txt
 ```
 
-------
+## 2. Toy Models (Figure 1)
 
-## 2. Toy Models
+The two quadratic examples isolate different effects. In Figure 1a, the curvature along the first coordinate is 1,000 times that along each other coordinate. In Figure 1b, only the first gradient coordinate receives Gaussian noise.
 
-The files `deter.py` and `sto.py` correspond to the two meticulously crafted toy examples (deterministic and stochastic, respectively) discussed in the paper.
-
-To execute the scripts and generate the corresponding results, run:
-
-Bash
-
-```
-cd toy_problem
-python deter.py
-python sto.py
+```bash
+python toy.py
 ```
 
-------
+The script saves both panels in `figures/figure1.pdf`.
 
-## 3. ResNet Experiments
+## 3. ResNet-20 and Language Model Experiments
 
-Our CNN implementations and hyper-parameter configurations closely follow the standard setup established in the original [SignSGD paper](https://github.com/jxbz/signSGD). Notably, we have entirely refactored the original `MXNet` implementation into a modern `PyTorch` version, ensuring significantly faster execution on contemporary GPUs.
+By default, `train.py` runs each optimizer with seeds 42, 43, and 44 (nine runs per model). Each run writes its metrics to `runs/<model>/<optimizer>/seed-<seed>/history.csv`.
 
-**To reproduce the CNN results:**
+### ResNet-20 on CIFAR-10
 
-**Step 1:** Run the training script to collect the gradient density data. This script supports distributed training:
+We follow the CIFAR-10 setup of [Bernstein et al. (2018)](https://github.com/jxbz/signSGD). The script downloads CIFAR-10 to `data/cifar10/` and trains ResNet-20 for 160 epochs with a batch size of 128. The learning rate drops by a factor of 10 after epochs 80 and 120.
 
-Bash
-
-```
-cd resnet_expt
-torchrun --nproc_per_node=4 run_expts.py --optim sgd
+```bash
+python train.py resnet20
 ```
 
-**Step 2:** Once the training finishes, locate the generated history CSV file. Update the `CSV_FILE` variable in `show_cnn_sparse.py` with your file path, and execute the plotting script:
+### nanoGPT and LLaMA on C4
 
-Bash
+The language models build on the [LLM Optimizer Benchmark](https://github.com/epfml/llm-optimizer-benchmark). Prepare the English [C4](https://huggingface.co/datasets/allenai/c4) subset once for both models with the GPT-2 tokenizer:
 
-```
-python show_cnn_sparse.py
-```
-
-------
-
-## 4. nanoGPT Experiments
-
-**Step 1: Configuration**
-
-Before running the scripts, please update the global variables `CONDA`, `results_base_folder`, and `datasets_dir` in the bash scripts with your actual local paths.
-
-**Step 2: Training and Comparison**
-
-To train both standard SGD and SignSGD on the C4 dataset, execute:
-
-Bash
-
-```
-cd nanoGPT_expts
-bash signsgd.sh
+```bash
+python c4.py
 ```
 
-Upon completion, update the dictionary in `plot/show_compare.py` with the paths to your newly generated result directories:
+If you already have the tokenized data, place the `uint16` files in `data/c4/train.bin` (4,298,215,483 tokens) and `data/c4/val.bin` (27,424,234 tokens) and skip this step.
 
-Python
+Each model trains for 20,000 updates with 256 sequences of 512 tokens per batch. The cosine schedule uses 1,000 warmup steps. The peak learning rates are 0.01 for SGD, 0.0001 for SignSGD, and 0.001 for Muon.
 
-```
-experiments = {
-    "SGD": "path/to/your/SGD/result/folder",
-    "SignSGD": "path/to/your/SignSGD/result/folder",
-}
+```bash
+python train.py nanogpt
+python train.py llama
 ```
 
-Then, generate the comparative loss curves (PDF):
+### Selecting a single run
 
-Bash
+For a single run, choose an optimizer (`sgd`, `signsgd`, or `muon`) and a seed. For example:
 
-```
-cd plot
-python show_compare.py
-```
-
-**Step 3: Noise Sparsity Visualization**
-
-To analyze the gradient noise sparsity evolution during LLM training, run the noise tracking script:
-
-Bash
-
-```
-bash noise.sh
+```bash
+python train.py nanogpt --optimizer signsgd --seed 42
 ```
 
-Update the CSV file path in `plot/show_llm_sparse.py` to point to your tracked density file, then generate the visualization:
+For the C4 learning-rate search in Appendix E.1, add `--lr 1e-2`, `--lr 1e-3`, or `--lr 1e-4` to an SGD or SignSGD command. These runs use separate `grid-<lr>/` directories.
 
-Bash
+### Training curves and final metrics (Figures 2, 4, 5 and Table 1)
 
+After training all three models with the default settings, run:
+
+```bash
+python plot.py training
 ```
-python show_llm_sparse.py
+
+The script writes the following files to `figures/`:
+
+- `figure2.pdf`: training loss for each optimizer on all three models.
+- `figure4.pdf` and `figure5.pdf`: training and test curves for ResNet-20, and training and validation curves for nanoGPT and LLaMA.
+- `table1.csv`: final training loss, held-out loss, and held-out accuracy, with means and sample standard deviations across the three seeds.
+
+## 4. Coordinate-Wise Gradient Noise (Figures 3 and 6)
+
+The default runs with seed 42 save checkpoints at 0%, 25%, 50%, 75%, and 100% of training. At each checkpoint, `noise.py` freezes the parameters and uses 10,000 raw mini-batch gradients to estimate the noise standard deviation of each coordinate (Appendix E.2).
+
+```bash
+python noise.py resnet20
+python noise.py nanogpt
+python noise.py llama
+python plot.py noise
 ```
 
-> **Note on Sparsity Sampling:** > By default, the `noise.sh` script employs a three-phase sampling strategy (tracking noise only at the start, middle, and end of training for a few steps each) to minimize computational overhead. This is sufficient to demonstrate our core finding that noise becomes increasingly sparse over time.
->
-> If you wish to reproduce the continuous, full-stage sparsity evolution exactly as presented in our paper's figure, please change the `sample_itr` parameter in the script to match the total `ITERATIONS`. The script will then record the density metrics continuously across the entire training procedure.
+Figure 3 compares the distributions of normalized noise standard deviations halfway through SGD training. Figure 6 tracks the noise concentration coefficient $\widehat{\chi}$ across all five checkpoints for each optimizer on nanoGPT and LLaMA.
 
-## Reference
-If you find our work helpful, feel free to cite
+## Citation
 
-```
-@article{tao2026when,
-  title={{When and Why SignSGD Outperforms SGD: A Theoretical Study Based on $\ell_1$-norm Lower Bounds}},
-  author={Tao, Hongyi and Yu, Dingzhi and Zhang, Lijun},
-  journal={arXiv preprint arXiv:2605.06615},
-  year={2026}
+```bibtex
+@inproceedings{tao2026when,
+  title     = {When and Why {SignSGD} Outperforms {SGD}: A Theoretical Study Based on $\ell_1$-norm Lower Bounds},
+  author    = {Tao, Hongyi and Yu, Dingzhi and Zhang, Lijun},
+  booktitle = {Advances in Neural Information Processing Systems},
+  year      = {2026},
+  url       = {https://openreview.net/pdf?id=Up1I1hhYE6}
 }
 ```
